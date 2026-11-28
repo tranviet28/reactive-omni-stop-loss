@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Reactive Omni Stop-Loss Guard</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#0b0f17;color:#f8fafc;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;line-height:1.5;padding:28px 20px;max-width:960px;margin:0 auto}
+.header{background:#131a26;border:1px solid #243044;padding:22px 24px;margin-bottom:20px;display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
+h1{font-size:20px;font-weight:700;letter-spacing:-0.01em;color:#f8fafc}
+.sub{font-size:13px;color:#94a3b8;margin-top:4px;font-family:ui-monospace,Consolas,monospace}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:20px}
+.card{background:#131a26;border:1px solid #243044;padding:22px}
+h2{font-size:15px;font-weight:700;color:#38bdf8;margin-bottom:14px;text-transform:uppercase;letter-spacing:0.04em}
+label{display:block;font-size:13px;font-weight:600;color:#cbd5e1;margin-top:12px;margin-bottom:6px}
+input{width:100%;padding:11px 12px;background:#0b0f17;border:1px solid #2d3c54;color:#f8fafc;font-size:14px;font-family:ui-monospace,Consolas,monospace}
+input:focus{outline:none;border-color:#38bdf8}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
+button{padding:11px 16px;background:#16a34a;color:#ffffff;border:none;font-size:13px;font-weight:700;cursor:pointer;letter-spacing:0.02em}
+button:hover{filter:brightness(1.08)}
+button.sec{background:#0284c7}
+button.warn{background:#dc2626}
+.log{margin-top:14px;padding:12px 14px;background:#0b0f17;border:1px solid #243044;font-size:13px;color:#e2e8f0;font-family:ui-monospace,Consolas,monospace;white-space:pre-line;min-height:44px}
+</style>
+</head>
+<body>
+<div class="header">
+  <div>
+    <h1>REACTIVE OMNI STOP-LOSS GUARD</h1>
+    <div class="sub" id="netInfo">Reactive Lasna Testnet (Chain ID 5318007) | System: 0x8888...8888</div>
+  </div>
+  <button class="sec" id="btnWallet">Connect EVM Wallet</button>
+</div>
+<div class="grid">
+  <div class="card">
+    <h2>1. Arm Cross-Chain Guard</h2>
+    <label for="slInput">Stop-Loss Price (USD)</label>
+    <input id="slInput" type="number" value="2400" min="1">
+    <label for="tpInput">Take-Profit Price (USD)</label>
+    <input id="tpInput" type="number" value="3200" min="1">
+    <label for="amtInput">Position Size (ETH)</label>
+    <input id="amtInput" type="number" value="2.5" step="0.1" min="0.01">
+    <div class="row"><button id="btnArm">Arm Guard Rule</button></div>
+    <div class="log" id="armStatus">Status: Idle (no rule armed)</div>
+  </div>
+  <div class="card">
+    <h2>2. Origin Tick &amp; Callback</h2>
+    <label for="priceInput">Origin Feed Price (USD)</label>
+    <input id="priceInput" type="number" value="2750" min="1">
+    <div class="row">
+      <button class="sec" id="btnTick">Push Price Tick</button>
+      <button class="warn" id="btnCrash">Simulate Flash Drop ($2,350)</button>
+    </div>
+    <div class="log" id="traceLog">Event Log: Waiting for rule...</div>
+  </div>
+</div>
+<script>
+let armedRule = null;
+const netInfo = document.getElementById('netInfo');
+const armStatus = document.getElementById('armStatus');
+const traceLog = document.getElementById('traceLog');
+
+document.getElementById('btnWallet').addEventListener('click', async () => {
+  if (!window.ethereum) {
+    netInfo.textContent = 'Wallet: No injected EIP-1193 provider (simulation mode active)';
+    return;
+  }
+  const accs = await window.ethereum.request({ method: 'eth_requestAccounts' });
+  const cid = await window.ethereum.request({ method: 'eth_chainId' });
+  netInfo.textContent = `Wallet: ${accs[0]} | Chain: ${cid}`;
+});
+
+document.getElementById('btnArm').addEventListener('click', () => {
+  const sl = Number(document.getElementById('slInput').value);
+  const tp = Number(document.getElementById('tpInput').value);
+  const amt = Number(document.getElementById('amtInput').value);
+  if (!(Number.isFinite(sl) && Number.isFinite(tp) && Number.isFinite(amt) && sl > 0 && sl < tp && amt > 0)) {
+    armStatus.textContent = 'Error: Require finite 0 < Stop-Loss < Take-Profit and Amount > 0';
+    return;
+  }
+  armedRule = { id: 1, sl, tp, amt, armed: true };
+  armStatus.textContent = `Armed Rule #1 | ${amt} ETH | SL <= $${sl} | TP >= $${tp}`;
+  traceLog.textContent = `RuleArmed(ruleId=1, SL=$${sl}, TP=$${tp})`;
+});
+
+function evaluateTick(price) {
+  if (!Number.isFinite(price) || price <= 0) {
+    traceLog.textContent = 'Error: Price must be a finite positive number.';
+    return;
+  }
+  if (!armedRule || !armedRule.armed) {
+    traceLog.textContent = `PriceUpdated($${price}) -> No armed rules matched.`;
+    return;
+  }
+  if (price <= armedRule.sl || price >= armedRule.tp) {
+    armedRule.armed = false;
+    const kind = price <= armedRule.sl ? 'STOP_LOSS' : 'TAKE_PROFIT';
+    armStatus.textContent = `Executed Rule #1 (${kind} at $${price})`;
+    traceLog.textContent =
+      `1. OriginPriceFeed: PriceUpdated($${price})\n` +
+      `2. ReactiveStopLossManager.react(): Callback(destVault, executeProtection(1, ${price}))\n` +
+      `3. DestinationVault: ProtectionExecuted(orderId=1, ${kind}, $${price})`;
+  } else {
+    traceLog.textContent = `PriceUpdated($${price}) -> Within safe band ($${armedRule.sl}..$${armedRule.tp}), rule stays armed.`;
+  }
+}
+
+document.getElementById('btnTick').addEventListener('click', () => {
+  evaluateTick(Number(document.getElementById('priceInput').value));
+});
+
+document.getElementById('btnCrash').addEventListener('click', () => {
+  document.getElementById('priceInput').value = '2350';
+  evaluateTick(2350);
+});
+</script>
+</body>
+</html>
