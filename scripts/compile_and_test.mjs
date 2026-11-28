@@ -28,12 +28,12 @@ test('compiles OriginPriceFeed, DestinationVault, and ReactiveStopLossManager cl
   }
 });
 
-test('ReactiveStopLossManager and DestinationVault ABIs expose full lifecycle', () => {
+test('ReactiveStopLossManager and DestinationVault ABIs expose full Reactive v2 lifecycle', () => {
   const compiled = compileContracts();
   const mgrFns = compiled.ReactiveStopLossManager.abi.filter((x) => x.type === 'function').map((x) => x.name);
   const mgrEvs = compiled.ReactiveStopLossManager.abi.filter((x) => x.type === 'event').map((x) => x.name);
   const vaultFns = compiled.DestinationVault.abi.filter((x) => x.type === 'function').map((x) => x.name);
-  for (const fn of ['react', 'armRule', 'disarmRule', 'subscribeFeed']) assert.ok(mgrFns.includes(fn));
-  for (const ev of ['Callback', 'RuleArmed', 'RuleDisarmed']) assert.ok(mgrEvs.includes(ev));
-  for (const fn of ['createOrder', 'cancelOrder', 'executeProtection']) assert.ok(vaultFns.includes(fn));
+  for (const fn of ['react', 'configureDestination', 'getRuleCount', 'armRule', 'disarmRule', 'subscribeFeed', 'pay', 'coverDebt']) assert.ok(mgrFns.includes(fn));
+  for (const ev of ['Callback', 'RuleArmed', 'RuleDisarmed', 'DestinationConfigured']) assert.ok(mgrEvs.includes(ev));
+  for (const fn of ['createOrder', 'cancelOrder', 'executeProtection', 'pay', 'coverDebt', 'rvmId', 'reactiveCallbackProxy']) assert.ok(vaultFns.includes(fn));
 });
